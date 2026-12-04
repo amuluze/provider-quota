@@ -8,7 +8,7 @@
 
 ![Provider Quota dashboard](docs/screenshot.png)
 
-![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.3-green)
+![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.4-green)
 
 </div>
 
@@ -29,6 +29,8 @@
 | anything else | `omp models --json` catalog | "unreported" row + model count |
 
 Providers don't report the same fields: Command Code sends `used`/`limit`, Z.AI sends `remainingFraction`. The plugin derives the remaining share from whatever the report **does** carry (`1 - usedFraction`, `remaining / limit`, `limit - used`), so a provider that omits a field still gets a meter instead of an "unreported" row.
+
+When omp's own lookup is throttled it emits one synthetic `retry-after` row instead of quota. For providers with a direct adapter the plugin discards that row and queries the provider API, so a transient 429 no longer reads as "exhausted". MiniMax meters its `general` text/coding bucket; the separate `video` quota is not folded into the 5-hour bar.
 
 ## Install
 
@@ -126,6 +128,7 @@ launchctl setenv TERN_QUOTA_BIN /path/to/omp
 | `host.luau` | host half: block, login-shell omp, token cache, balance enrichment, failing-URL backoff |
 | `window.luau` | window half: palette command, status segments, kv change poll |
 | `tests/usage_test.luau` | regression tests for the pure functions: `luau tests/usage_test.luau` |
+| `tests/minimax_test.luau` | MiniMax adapter regressions: `luau tests/minimax_test.luau` |
 
 Host and window halves share the snapshot through `tern.kv` (`<state>/plugin-data/provider-quota/kv.json`).
 

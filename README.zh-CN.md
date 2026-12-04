@@ -8,7 +8,7 @@
 
 ![额度面板截图](docs/screenshot.png)
 
-![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.3-green)
+![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.4-green)
 
 </div>
 
@@ -29,6 +29,8 @@
 | 其他 | `omp models --json` 目录 | 「未上报」行 + 模型数 |
 
 omp 各家报的字段并不统一：Command Code 只给 `used`/`limit`，Z.AI 给 `remainingFraction`。插件按报告里**实际有的**字段推导出余量（`1 - usedFraction`、`remaining / limit`、`limit - used`），所以缺字段的那家照样有余量条，而不是一行「未上报」。
+
+omp 自己的查询被限流时，会用一个合成的 `retry-after` 行代替额度。对带直查适配器的供应商，插件丢弃这一行并改查供应商 API，瞬时 429 不再显示成「耗尽」。MiniMax 展示 `general` 文本/编程额度桶；独立的 `video` 额度不会混进 5 小时余量条。
 
 ## 安装
 
@@ -126,6 +128,7 @@ launchctl setenv TERN_QUOTA_BIN /path/to/omp
 | `host.luau` | host 半：block、登录 shell 调 omp、token 缓存、直查富化、失败 URL 退避 |
 | `window.luau` | window 半：面板命令、状态栏段、kv 变化轮询 |
 | `tests/usage_test.luau` | 纯函数回归测试：`luau tests/usage_test.luau` |
+| `tests/minimax_test.luau` | MiniMax 适配器回归测试：`luau tests/minimax_test.luau` |
 
 host 与 window 两半通过 `tern.kv`（`<state>/plugin-data/provider-quota/kv.json`）共享快照。
 

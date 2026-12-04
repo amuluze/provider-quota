@@ -280,6 +280,22 @@ function M.remainingFill(l: Limit): number?
 	return nil
 end
 
+-- omp emits one synthetic `retry-after` row when its own usage fetch for a
+-- provider was throttled: a 0%-remaining window that is not real quota. Such
+-- a provider must still go through the direct-query adapter, otherwise a
+-- transient upstream 429 shows up as "额度 · 耗尽" for the rest of the cycle.
+function M.isPlaceholder(prov: Provider): boolean
+	if #prov.limits == 0 then
+		return false
+	end
+	for _, l in prov.limits do
+		if l.windowLabel ~= "Retry-after" and l.key:match(":retry%-after$") == nil then
+			return false
+		end
+	end
+	return true
+end
+
 ----------------------------------------------------------------------------
 -- normalize: usage payload
 

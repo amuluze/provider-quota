@@ -147,6 +147,51 @@ do
 	eq("short name: MiniMax CN truncated", usage.shortProviderName("MiniMax CN"), "MiniMax")
 end
 
+-- omp's throttled lookup shows up as one synthetic retry-after window; the
+-- host must still ask the provider directly instead of trusting it.
+do
+	local snap = usage.normalize({
+		generatedAt = 1000,
+		reports = {
+			{
+				provider = "minimax-code-cn",
+				fetchedAt = 900,
+				limits = {
+					{
+						id = "retry-after",
+						label = "Usage limit",
+						amount = { usedFraction = 1, unit = "unknown" },
+						window = { id = "retry-after", label = "Retry-after", resetsAt = 5000 },
+						status = "exhausted",
+					},
+				},
+			},
+		},
+	})
+	eq("retry-after is a placeholder", usage.isPlaceholder(snap.providers[1]), true)
+end
+
+do
+	local snap = usage.normalize({
+		generatedAt = 1000,
+		reports = {
+			{
+				provider = "zai",
+				limits = {
+					{
+						id = "zai:tokens:5h",
+						label = "ZAI 5 Hours Token Quota",
+						window = { id = "5h", label = "5 Hours", resetsAt = 5000 },
+						amount = { remainingFraction = 0.4, unit = "tokens" },
+						status = "ok",
+					},
+				},
+			},
+		},
+	})
+	eq("real window is not a placeholder", usage.isPlaceholder(snap.providers[1]), false)
+end
+
 print(("\n%d passed, %d failed"):format(passed, failed))
 if failed > 0 then
 	error("usage tests failed")

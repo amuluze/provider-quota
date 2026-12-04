@@ -188,7 +188,9 @@ local function enrich(usageOut: string, modelsOut: string, done: (any) -> ())
 
 	local targets: { any } = {}
 	for _, p in (snap :: any).providers do
-		if balances.adapters[p.key] ~= nil and #p.limits == 0 then
+		-- omp's synthetic `retry-after` row means its own lookup was throttled,
+		-- not that the quota is gone: ask the provider directly and replace it.
+		if balances.adapters[p.key] ~= nil and (#p.limits == 0 or usage.isPlaceholder(p)) then
 			table.insert(targets, p)
 		end
 	end
@@ -215,12 +217,16 @@ local function enrich(usageOut: string, modelsOut: string, done: (any) -> ())
 			end
 			fetchBalance(provider.key, key, function(rows, note)
 				if rows ~= nil then
+					if usage.isPlaceholder(provider) then
+						provider.limits = {}
+					end
 					for _, l in rows do
 						-- These rows came from a direct provider-API query.
 						l.isDirect = true
 						table.insert(provider.limits, l)
 					end
 					provider.state = "reported"
+					provider.fetchedAt = now()
 					provider.note = nil
 				elseif note ~= nil then
 					provider.note = note
