@@ -198,6 +198,11 @@ local function providerCard(ctx: Ctx, prov: Provider, recommended: boolean): UiN
 	if prov.plan ~= nil then
 		table.insert(head, span(ctx, " · " .. (prov.plan :: string), "muted"))
 	end
+	-- Only set when the provider has several credentials: one card per login,
+	-- so two accounts never read as duplicated windows.
+	if prov.account ~= nil then
+		table.insert(head, span(ctx, " · " .. (prov.account :: string), "muted"))
+	end
 	if recommended then
 		table.insert(head, span(ctx, " · 推荐", "success strong"))
 	end

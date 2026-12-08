@@ -85,6 +85,113 @@ do
 	eq("commandcode: provider severity", prov and usage.providerWorst(prov), "ok")
 	eq("commandcode: counts it as reported", snap.counts.reported, 1)
 	eq("commandcode: no unknown providers", snap.counts.unknown, 0)
+	-- One credential means one card, unnamed: a single-account provider keeps
+	-- the plain provider key so nothing about it changes on screen.
+	eq("commandcode: single account keeps the provider key", prov and prov.key, "commandcode")
+	eq("commandcode: base key is the provider id", prov and prov.baseKey, "commandcode")
+	eq("commandcode: single account not labelled", prov and prov.account, nil)
+end
+
+-- Switching the API key leaves the previous login in omp, so the same provider
+-- reports once per credential. Those are two accounts, not duplicated windows:
+-- each gets its own card, labelled with the login it belongs to.
+do
+	local snap = usage.normalize({
+		generatedAt = 1000,
+		reports = {
+			{
+				provider = "commandcode",
+				fetchedAt = 900,
+				limits = {
+					{
+						id = "commandcode:5h",
+						label = "5-hour limit",
+						window = { id = "5h", label = "5-hour", resetsAt = 2000 },
+						amount = { used = 0.14, limit = 14, unit = "credits" },
+						status = "ok",
+					},
+					{
+						id = "commandcode:balance",
+						label = "Credit balance",
+						amount = { remaining = 0.06, unit = "credits" },
+						status = "ok",
+					},
+				},
+				metadata = { accountId = "acct-a", credentialId = 8, email = "a@example.com" },
+			},
+			{
+				provider = "commandcode",
+				fetchedAt = 950,
+				limits = {
+					{
+						id = "commandcode:5h",
+						label = "5-hour limit",
+						window = { id = "5h", label = "5-hour", resetsAt = 3000 },
+						amount = { used = 0.47, limit = 14, unit = "credits" },
+						status = "ok",
+					},
+					{
+						id = "commandcode:balance",
+						label = "Credit balance",
+						amount = { remaining = 73.66, unit = "credits" },
+						status = "ok",
+					},
+				},
+				metadata = { accountId = "acct-b", credentialId = 11, email = "b@example.com" },
+			},
+		},
+	})
+	eq("two accounts: one card each", #snap.providers, 2)
+	local a = snap.providers[1]
+	local b = snap.providers[2]
+	eq("two accounts: first labelled", a and a.account, "a@example.com")
+	eq("two accounts: second labelled", b and b.account, "b@example.com")
+	eq("two accounts: shared base key", a and a.baseKey, "commandcode")
+	check("two accounts: distinct card keys", a ~= nil and b ~= nil and a.key ~= b.key)
+	eq("two accounts: first keeps only its rows", a and #a.limits, 2)
+	eq("two accounts: first balance", a and a.limits[2].remaining, 0.06)
+	eq("two accounts: second balance", b and b.limits[2].remaining, 73.66)
+	check(
+		"two accounts: limit keys never collide",
+		a ~= nil and b ~= nil and a.limits[1].key ~= b.limits[1].key
+	)
+	eq("two accounts: counted per account", snap.counts.providers, 2)
+	eq("two accounts: four limit rows", snap.counts.limits, 4)
+
+	-- The catalog is keyed by provider id: both account cards get the count,
+	-- and no third "catalog" card appears.
+	local merged = usage.merge(snap, { { key = "commandcode", models = 112 } })
+	eq("two accounts: catalog adds no card", #merged.providers, 2)
+	eq("two accounts: models on first card", merged.providers[1].models, 112)
+	eq("two accounts: models on second card", merged.providers[2].models, 112)
+end
+
+-- A provider listed as "no usage" while another credential still reports
+-- quota keeps its quota rows: the inventory flag must not blank a live card.
+do
+	local snap = usage.normalize({
+		generatedAt = 1000,
+		reports = {
+			{
+				provider = "zai",
+				limits = {
+					{
+						id = "zai:tokens:5h",
+						label = "ZAI 5 Hours Token Quota",
+						window = { id = "5h", label = "5 Hours", resetsAt = 5000 },
+						amount = { remainingFraction = 0.4, unit = "tokens" },
+						status = "ok",
+					},
+				},
+			},
+		},
+		accountsWithoutUsage = { { provider = "zai", type = "api_key" } },
+	})
+	local merged = usage.merge(snap, { { key = "zai", models = 21 } })
+	local prov = merged.providers[1]
+	eq("no-usage flag: quota rows kept", prov and #prov.limits, 1)
+	eq("no-usage flag: state stays reported", prov and prov.state, "reported")
+	eq("no-usage flag: models attached", prov and prov.models, 21)
 end
 
 -- A provider that reports a remaining amount but no cap: no share can be

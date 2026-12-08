@@ -187,10 +187,19 @@ local function enrich(usageOut: string, modelsOut: string, done: (any) -> ())
 	end
 
 	local targets: { any } = {}
+	local perBase: { [string]: number } = {}
 	for _, p in (snap :: any).providers do
+		local base = p.baseKey or p.key
+		perBase[base] = (perBase[base] or 0) + 1
+	end
+	for _, p in (snap :: any).providers do
+		local base = p.baseKey or p.key
 		-- omp's synthetic `retry-after` row means its own lookup was throttled,
 		-- not that the quota is gone: ask the provider directly and replace it.
-		if balances.adapters[p.key] ~= nil and (#p.limits == 0 or usage.isPlaceholder(p)) then
+		-- A provider with several credentials cannot be queried directly:
+		-- `omp token` returns one key, so the row would land on the wrong
+		-- account card.
+		if balances.adapters[base] ~= nil and perBase[base] == 1 and (#p.limits == 0 or usage.isPlaceholder(p)) then
 			table.insert(targets, p)
 		end
 	end
@@ -210,12 +219,13 @@ local function enrich(usageOut: string, modelsOut: string, done: (any) -> ())
 	end
 	for _, p in targets do
 		local provider = p
-		getToken(provider.key, function(key)
+		local base = provider.baseKey or provider.key
+		getToken(base, function(key)
 			if key == nil then
 				settle()
 				return
 			end
-			fetchBalance(provider.key, key, function(rows, note)
+			fetchBalance(base, key, function(rows, note)
 				if rows ~= nil then
 					if usage.isPlaceholder(provider) then
 						provider.limits = {}

@@ -41,11 +41,19 @@ export type Limit = {
 -- state: "reported" (quota rows below) | "no-usage" (configured, no usage
 -- endpoint) | "catalog" (configured, only the model catalog knows it).
 export type Provider = {
+	-- Unique per account: "<provider>" alone, or "<provider>#<account>" when
+	-- omp reports several credentials for one provider.
 	key: string,
+	-- The provider id omp reports, never account-scoped: catalog merge,
+	-- no-usage marking and the direct balance adapters all key off this.
+	baseKey: string,
 	name: string,
 	state: string,
 	plan: string?,
 	models: number?,
+	-- Which credential this card belongs to; set only when a provider has
+	-- more than one account, so a single-account card stays unchanged.
+	account: string?,
 	-- Why direct quota lookup failed, when an adapter tried and got an
 	-- explicit upstream error (e.g. "api_key_expired").
 	note: string?,
@@ -208,6 +216,56 @@ local function providerName(id: string): string
 	return PROVIDER_NAMES[id] or (id:sub(1, 1):upper() .. id:sub(2):gsub("-", " "))
 end
 
+-- omp emits one usage report per credential, and `metadata` carries the
+-- account identity. Without it two credentials of the same provider merge
+-- into one card: every window shows twice, the two credit balances sit in
+-- one table, and the panel cannot say which login a row belongs to.
+local function accountToken(meta: { [string]: any }?): string?
+	if meta == nil then
+		return nil
+	end
+	local accountId = meta.accountId
+	if type(accountId) == "string" and accountId ~= "" then
+		return accountId
+	end
+	local credentialId = meta.credentialId
+	if isFinite(credentialId) then
+		return "credential:" .. tostring(credentialId)
+	end
+	if type(credentialId) == "string" and credentialId ~= "" then
+		return "credential:" .. credentialId
+	end
+	local email = meta.email
+	if type(email) == "string" and email ~= "" then
+		return "email:" .. email
+	end
+	return nil
+end
+
+-- What the card shows for an account: the login email when omp reports one,
+-- otherwise the credential index, otherwise a short account id.
+local function accountLabel(meta: { [string]: any }?): string?
+	if meta == nil then
+		return nil
+	end
+	local email = meta.email
+	if type(email) == "string" and email ~= "" then
+		return clean(email, 48)
+	end
+	local credentialId = meta.credentialId
+	if isFinite(credentialId) then
+		return "#" .. tostring(credentialId)
+	end
+	if type(credentialId) == "string" and credentialId ~= "" then
+		return "#" .. credentialId
+	end
+	local accountId = meta.accountId
+	if type(accountId) == "string" and accountId ~= "" then
+		return clean((accountId :: string):sub(1, 8), 16)
+	end
+	return nil
+end
+
 ----------------------------------------------------------------------------
 -- duration and severity
 
@@ -317,7 +375,36 @@ local function normalizeUsage(payload: any): Snapshot
 	end
 
 	local byKey: { [string]: Provider } = {}
+	local byBase: { [string]: { Provider } } = {}
 	local providers: { Provider } = {}
+
+	-- Pre-scan the distinct accounts per provider: only with the full count can
+	-- the main pass tell "one account" (keep merging into a single card, key
+	-- stays the provider id) from "several accounts" (one card each).
+	local seenAccounts: { [string]: { [string]: boolean } } = {}
+	local accountCount: { [string]: number } = {}
+	for _, r in reports :: { any } do
+		if type(r) == "table" then
+			local rep = r :: { [string]: any }
+			local pid = rep.provider
+			if type(pid) == "string" and pid ~= "" then
+				local rawMeta = rep.metadata
+				local meta: { [string]: any }? = if type(rawMeta) == "table" then (rawMeta :: { [string]: any }) else nil
+				local token = accountToken(meta)
+				if token ~= nil then
+					local seen = seenAccounts[pid]
+					if seen == nil then
+						seen = {}
+						seenAccounts[pid] = seen
+					end
+					if not seen[token] then
+						seen[token] = true
+						accountCount[pid] = (accountCount[pid] or 0) + 1
+					end
+				end
+			end
+		end
+	end
 
 	for i, r in reports :: { any } do
 		local path = "payload.reports[" .. i .. "]"
@@ -325,10 +412,11 @@ local function normalizeUsage(payload: any): Snapshot
 			fail(path, "must be an object")
 		end
 		local rep = r :: { [string]: any }
-		local pid = optString(rep, "provider", path)
-		if pid == nil or pid == "" then
+		local rawPid = optString(rep, "provider", path)
+		if rawPid == nil or rawPid == "" then
 			fail(path .. ".provider", "must be a non-empty string")
 		end
+		local providerId: string = rawPid
 		local fetchedAt = optNumber(rep, "fetchedAt", path)
 		local meta = optTable(rep, "metadata", path .. ".metadata")
 		local plan = if meta ~= nil then optString(meta, "planType", path .. ".metadata") else nil
@@ -341,18 +429,36 @@ local function normalizeUsage(payload: any): Snapshot
 			fail(path .. ".limits", "must be an array")
 		end
 
-		local prov = byKey[pid]
+		local token = accountToken(meta)
+		-- A provider with several credentials gets one card per account; a
+		-- single credential keeps the plain provider key.
+		local multi = token ~= nil and (accountCount[providerId] or 0) > 1
+		local provKey: string = providerId
+		if multi and token ~= nil then
+			provKey = providerId .. "#" .. token
+		end
+		local account: string? = if multi then accountLabel(meta) else nil
+
+		local prov = byKey[provKey]
 		if prov == nil then
 			prov = {
-				key = pid,
-				name = providerName(pid),
+				key = provKey,
+				baseKey = providerId,
+				name = providerName(providerId),
 				state = "reported",
 				plan = nil,
 				models = nil,
+				account = account,
 				fetchedAt = nil,
 				limits = {},
 			} :: Provider
-			byKey[pid] = prov
+			byKey[provKey] = prov
+			local bucket = byBase[providerId]
+			if bucket == nil then
+				bucket = {}
+				byBase[providerId] = bucket
+			end
+			table.insert(bucket, prov)
 			table.insert(providers, prov)
 		end
 		if plan ~= nil and prov.plan == nil then
@@ -420,7 +526,7 @@ local function normalizeUsage(payload: any): Snapshot
 			end
 
 			table.insert(prov.limits, {
-				key = pid .. ":" .. (id or j),
+				key = provKey .. ":" .. (id or j),
 				label = clean(label, 64),
 				windowLabel = if windowLabel ~= nil then clean(windowLabel, 32) else nil,
 				remainingFraction = remainingFraction,
@@ -487,15 +593,16 @@ local function normalizeUsage(payload: any): Snapshot
 	-- they show in the configured list instead of vanishing. Disabled-only
 	-- credentials stay in their own card (no duplicate rows).
 	for _, a in noUsage do
-		if byKey[a.id] == nil then
+		if byBase[a.id] == nil then
 			local prov: Provider = {
 				key = a.id,
+				baseKey = a.id,
 				name = a.provider,
 				state = "no-usage",
 				models = nil,
 				limits = {},
 			} :: Provider
-			byKey[a.id] = prov
+			byBase[a.id] = { prov }
 			table.insert(providers, prov)
 		end
 	end
@@ -557,10 +664,18 @@ end
 
 -- Union the model catalog into the snapshot: attach model counts to known
 -- providers, and append catalog-only providers the usage report never named.
+-- The catalog is keyed by provider id, so every account card of that provider
+-- gets the count; only a provider with no card at all becomes a catalog row.
 function M.merge(snap: Snapshot, catalog: { CatalogEntry }): Snapshot
-	local byKey: { [string]: Provider } = {}
+	local byBase: { [string]: { Provider } } = {}
 	for _, p in snap.providers do
-		byKey[p.key] = p
+		local base = p.baseKey or p.key
+		local bucket = byBase[base]
+		if bucket == nil then
+			bucket = {}
+			byBase[base] = bucket
+		end
+		table.insert(bucket, p)
 	end
 	local disabledIds: { [string]: boolean } = {}
 	for _, d in snap.disabled do
@@ -568,9 +683,11 @@ function M.merge(snap: Snapshot, catalog: { CatalogEntry }): Snapshot
 	end
 
 	for _, c in catalog do
-		local prov = byKey[c.key]
-		if prov ~= nil then
-			prov.models = c.models
+		local provs = byBase[c.key]
+		if provs ~= nil then
+			for _, prov in provs do
+				prov.models = c.models
+			end
 		elseif disabledIds[c.key] then
 			for _, d in snap.disabled do
 				if d.id == c.key then
@@ -580,12 +697,13 @@ function M.merge(snap: Snapshot, catalog: { CatalogEntry }): Snapshot
 		else
 			local fresh: Provider = {
 				key = c.key,
+				baseKey = c.key,
 				name = providerName(c.key),
 				state = "catalog",
 				models = c.models,
 				limits = {},
 			} :: Provider
-			byKey[c.key] = fresh
+			byBase[c.key] = { fresh }
 			table.insert(snap.providers, fresh)
 		end
 	end
@@ -596,7 +714,10 @@ function M.merge(snap: Snapshot, catalog: { CatalogEntry }): Snapshot
 		nuById[a.id] = true
 	end
 	for _, p in snap.providers do
-		if nuById[p.key] then
+		-- A provider can sit in accountsWithoutUsage while still reporting
+		-- quota (one credential rejected, another fine): only an empty card is
+		-- an inventory-only "no usage endpoint" row.
+		if nuById[p.baseKey or p.key] and #p.limits == 0 then
 			p.state = "no-usage"
 		end
 	end
@@ -682,13 +803,29 @@ function M.percent(remainingFraction: number): string
 	return p .. "%"
 end
 
--- Status segments: at most one limit per provider (its most-consumed window),
--- so two slots never both come from the same provider. Exhausted windows (0%)
--- only take a slot when a provider has nothing else to show — the summary
--- count already reports them, and a stuck 0% until reset is not actionable.
--- Returns { { limit = Limit, provider = Provider } } sorted most-urgent first.
+-- Status segments: at most one limit per provider id (its most-consumed
+-- window), so two slots never both come from the same provider — two accounts
+-- of one provider share that slot, the tighter account representing it.
+-- Exhausted windows (0%) only take a slot when a provider has nothing else to
+-- show — the summary count already reports them, and a stuck 0% until reset is
+-- not actionable.
+-- Returns { { limit: Limit, provider: Provider } } sorted most-urgent first.
 function M.urgentLimits(snap: Snapshot, max: number): { { limit: Limit, provider: Provider } }
 	local candidates: { { limit: Limit, provider: Provider, live: boolean } } = {}
+	local byBase: { [string]: number } = {}
+
+	local function moreUrgent(a: any, b: any): boolean
+		if a.live ~= b.live then
+			return a.live
+		end
+		local fa = M.remainingFill(a.limit)
+		local fb = M.remainingFill(b.limit)
+		if fa ~= nil and fb ~= nil and fa ~= fb then
+			return fa < fb
+		end
+		return a.provider.key < b.provider.key
+	end
+
 	for _, prov in snap.providers do
 		local best: Limit? = nil
 		local bestFill = math.huge
@@ -706,10 +843,21 @@ function M.urgentLimits(snap: Snapshot, max: number): { { limit: Limit, provider
 				end
 			end
 		end
+		local candidate: { limit: Limit, provider: Provider, live: boolean }? = nil
 		if best ~= nil then
-			table.insert(candidates, { limit = best, provider = prov, live = true })
+			candidate = { limit = best, provider = prov, live = true }
 		elseif zero ~= nil then
-			table.insert(candidates, { limit = zero, provider = prov, live = false })
+			candidate = { limit = zero, provider = prov, live = false }
+		end
+		if candidate ~= nil then
+			local base = prov.baseKey or prov.key
+			local at = byBase[base]
+			if at == nil then
+				table.insert(candidates, candidate)
+				byBase[base] = #candidates
+			elseif moreUrgent(candidate, candidates[at]) then
+				candidates[at] = candidate
+			end
 		end
 	end
 	table.sort(candidates, function(a, b)

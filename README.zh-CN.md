@@ -8,7 +8,7 @@
 
 ![额度面板截图](docs/screenshot.png)
 
-![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.4-green)
+![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.5-green)
 
 </div>
 
@@ -65,8 +65,9 @@ git clone https://github.com/amuluze/provider-quota && tern plugin link ./provid
 
 ### 读懂面板
 
-- **统计条**——`已配置 / 正常 / 偏低 / 耗尽 / 需登录`，实时计数，按**供应商**记（同一家的多个额度窗口归到该家最紧的那一档）。
+- **统计条**——`已配置 / 正常 / 偏低 / 耗尽 / 需登录`，实时计数，按**卡片**记（一个账号一张卡；同一家的多个额度窗口归到该家最紧的那一档）。
 - **供应商卡片**，最紧急的排最上。每行是一个额度窗口：余量条、剩余百分比、用量计数、重置倒计时。带 **推荐** 标记的卡片就是当前余量最足、适合接着干活的那家。
+- **每个登录一张卡**——omp 按凭据逐条上报用量，所以同一家供应商登录过两次（例如换过 API key）时，每个账号各占一张卡，卡头标明该登录的邮箱；两个账号不会被折叠成一张卡、把每个窗口列两遍。
 - **余额 · 直查 行**——直连供应商 API 查到的资金余额。
 - **未上报额度 卡片**——没有可用用量端点的已配置供应商（附模型数）；直查被上游拒绝时会显示原因（如 OpenCode「key 已过期」）。
 - **需要重新登录 卡片**——刷新失败的 OAuth 凭据，附供应商报错。在终端重新登录后按 `r`，卡片自动消失。

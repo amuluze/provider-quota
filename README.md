@@ -8,7 +8,7 @@
 
 ![Provider Quota dashboard](docs/screenshot.png)
 
-![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.4-green)
+![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.5-green)
 
 </div>
 
@@ -65,8 +65,9 @@ The dashboard opens **split below the focused pane**; opening it again focuses t
 
 ### Reading the panel
 
-- **Stats strip** — `已配置 configured / 正常 OK / 偏低 low / 耗尽 exhausted / 需登录 login needed`, counted live per **provider** (a provider's several quota windows land in the bucket of its tightest one).
+- **Stats strip** — `已配置 configured / 正常 OK / 偏低 low / 耗尽 exhausted / 需登录 login needed`, counted live per **card** (one card per account; a provider's several quota windows land in the bucket of its tightest one).
 - **Provider cards**, most urgent first. Each row is one quota window: remaining meter, percent, usage count, reset countdown. The card tagged **推荐** is where the most headroom is right now.
+- **One card per login** — omp reports one usage report per credential, so a provider you logged into twice (for example after switching API keys) shows one card per account, labelled with that login's email. The two accounts are never folded into one card with every window listed twice.
 - **余额 · 直查 rows** — money balances fetched straight from the provider API.
 - **未上报额度 card** — configured providers without a usable usage endpoint, with model counts; when a direct query is rejected upstream you see why (e.g. OpenCode "key 已过期").
 - **需要重新登录 card** — OAuth credentials that stopped refreshing, with the provider's error. Fix it in the terminal, press `r`, the card clears itself.
