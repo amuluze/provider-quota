@@ -8,7 +8,7 @@
 
 ![Provider Quota dashboard](docs/screenshot.png)
 
-![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.5-green)
+![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.6-green)
 
 </div>
 
@@ -31,6 +31,8 @@
 Providers don't report the same fields: Command Code sends `used`/`limit`, Z.AI sends `remainingFraction`. The plugin derives the remaining share from whatever the report **does** carry (`1 - usedFraction`, `remaining / limit`, `limit - used`), so a provider that omits a field still gets a meter instead of an "unreported" row.
 
 When omp's own lookup is throttled it emits one synthetic `retry-after` row instead of quota. For providers with a direct adapter the plugin discards that row and queries the provider API, so a transient 429 no longer reads as "exhausted". MiniMax meters its `general` text/coding bucket; the separate `video` quota is not folded into the 5-hour bar.
+
+A provider may report one quota window under two names — Kimi Code's weekly pool arrives as both `7d` and `limit_7d` — and the panel shows it once, under the tighter of the two readings. A window that carries no name of its own is not printed twice either: the share is shown once, and a count only appears when it is an amount in a named unit.
 
 ## Install
 

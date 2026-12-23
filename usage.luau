@@ -216,6 +216,69 @@ local function providerName(id: string): string
 	return PROVIDER_NAMES[id] or (id:sub(1, 1):upper() .. id:sub(2):gsub("-", " "))
 end
 
+-- omp's Kimi Code adapter reports one quota window under two ids: the
+-- legacy usage field names the weekly pool "7d", the ratio pool names it
+-- "limit_7d". Both are the same weekly quota, so the panel would list it
+-- twice. The map folds every id of one window onto one canonical id and
+-- names the windows whose raw pool id upstream leaks into the report.
+local WINDOW_IDS: { [string]: { [string]: { id: string, label: string, window: string? } } } = {
+	["kimi-code"] = {
+		["7d"] = { id = "7d", label = "Weekly limit", window = "7 Day" },
+		["limit_7d"] = { id = "7d", label = "Weekly limit", window = "7 Day" },
+		["5h"] = { id = "5h", label = "5h limit", window = nil },
+		["limit_5h"] = { id = "5h", label = "5h limit", window = nil },
+		["limit_month_total"] = { id = "month_total", label = "Monthly total", window = nil },
+		["limit_month_code"] = { id = "month_code", label = "Monthly code", window = nil },
+	},
+	["kimi-code-global"] = {
+		["7d"] = { id = "7d", label = "Weekly limit", window = "7 Day" },
+		["limit_7d"] = { id = "7d", label = "Weekly limit", window = "7 Day" },
+		["5h"] = { id = "5h", label = "5h limit", window = nil },
+		["limit_5h"] = { id = "5h", label = "5h limit", window = nil },
+		["limit_month_total"] = { id = "month_total", label = "Monthly total", window = nil },
+		["limit_month_code"] = { id = "month_code", label = "Monthly code", window = nil },
+	},
+}
+
+-- The canonical id and the names of a provider's window, nil when the
+-- provider does not name its windows this way.
+local function windowName(providerId: string, windowId: string?): { id: string, label: string, window: string? }?
+	if windowId == nil then
+		return nil
+	end
+	local names = WINDOW_IDS[providerId]
+	if names == nil then
+		return nil
+	end
+	return names[windowId]
+end
+
+-- Two readings of one window can disagree by rounding; the lower share is
+-- the truthful one (never claim more headroom than a source supports), so it
+-- wins the numbers.
+local function mergeWindow(a: Limit, b: Limit): Limit
+	local primary, other = a, b
+	if b.remainingFraction ~= nil and (a.remainingFraction == nil or b.remainingFraction < a.remainingFraction) then
+		primary, other = b, a
+	end
+	local merged: Limit = {
+		key = primary.key,
+		label = primary.label,
+		windowLabel = primary.windowLabel,
+		remainingFraction = primary.remainingFraction,
+		remaining = primary.remaining,
+		unit = primary.unit,
+		resetsAt = primary.resetsAt,
+		status = primary.status,
+		amountText = primary.amountText,
+		isBalance = primary.isBalance,
+	}
+	if merged.windowLabel == nil then
+		merged.windowLabel = other.windowLabel
+	end
+	return merged
+end
+
 -- omp emits one usage report per credential, and `metadata` carries the
 -- account identity. Without it two credentials of the same provider merge
 -- into one card: every window shows twice, the two credit balances sit in
@@ -377,6 +440,8 @@ local function normalizeUsage(payload: any): Snapshot
 	local byKey: { [string]: Provider } = {}
 	local byBase: { [string]: { Provider } } = {}
 	local providers: { Provider } = {}
+	-- Per provider card: canonical window id -> the card's limit row for it.
+	local windowIndex: { [string]: { [string]: number } } = {}
 
 	-- Pre-scan the distinct accounts per provider: only with the full count can
 	-- the main pass tell "one account" (keep merging into a single card, key
@@ -479,12 +544,38 @@ local function normalizeUsage(payload: any): Snapshot
 				or (if id ~= nil then clean(id, 48) else "额度")
 			local win = optTable(raw, "window", lpath .. ".window")
 			local amount = optTable(raw, "amount", lpath .. ".amount")
+			-- The scope names the window a row belongs to.
+			local scope = raw.scope
+			local scopeTable = if type(scope) == "table" then scope :: { [string]: any } else nil
+			local scopeWindowId = if scopeTable ~= nil and type(scopeTable.windowId) == "string"
+				then scopeTable.windowId
+				else nil
+			local scopeTier = if scopeTable ~= nil and type(scopeTable.tier) == "string"
+				then scopeTable.tier
+				else nil
+			local windowId = if win ~= nil and type(win.id) == "string" then win.id else scopeWindowId
+			-- A provider that names one window in two ways gets one row: the
+			-- canonical id decides, and the table names the windows whose raw
+			-- pool id upstream leaks into the report.
+			local named = windowName(providerId, windowId)
+			local canonicalId = if named ~= nil then named.id else nil
+			-- A tier marks a scope-distinguished window: two rows may share a
+			-- window id and still be different quotas.
+			if canonicalId ~= nil and scopeTier ~= nil then
+				canonicalId = canonicalId .. "#" .. scopeTier
+			end
 
 			local windowLabel: string? = nil
 			local resetsAt: number? = nil
 			if win ~= nil then
 				windowLabel = optString(win, "label", lpath .. ".window")
 				resetsAt = optNumber(win, "resetsAt", lpath .. ".window")
+			end
+			if named ~= nil and label == windowId then
+				label = named.label
+			end
+			if named ~= nil and windowLabel == windowId then
+				windowLabel = named.window
 			end
 
 			local remainingFraction: number? = nil
@@ -525,7 +616,7 @@ local function normalizeUsage(payload: any): Snapshot
 				end
 			end
 
-			table.insert(prov.limits, {
+			local row: Limit = {
 				key = provKey .. ":" .. (id or j),
 				label = clean(label, 64),
 				windowLabel = if windowLabel ~= nil then clean(windowLabel, 32) else nil,
@@ -536,7 +627,28 @@ local function normalizeUsage(payload: any): Snapshot
 				status = optString(raw, "status", lpath) or "",
 				amountText = amountText,
 				isBalance = isBalance,
-			} :: Limit)
+			}
+			-- One window can arrive twice under two names (Kimi Code reports
+			-- its weekly pool as "7d" and as "limit_7d"). Keep a single row
+			-- per window instead of showing the same quota twice. Rows
+			-- without a window (credit balances) are never merged.
+			local wk = if isBalance then nil else canonicalId
+			if wk == nil then
+				table.insert(prov.limits, row)
+			else
+				local index = windowIndex[provKey]
+				if index == nil then
+					index = {}
+					windowIndex[provKey] = index
+				end
+				local at = index[wk]
+				if at == nil then
+					index[wk] = #prov.limits + 1
+					table.insert(prov.limits, row)
+				else
+					prov.limits[at] = mergeWindow(prov.limits[at], row)
+				end
+			end
 		end
 	end
 

@@ -8,7 +8,7 @@
 
 ![额度面板截图](docs/screenshot.png)
 
-![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.5-green)
+![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.6-green)
 
 </div>
 
@@ -31,6 +31,8 @@
 omp 各家报的字段并不统一：Command Code 只给 `used`/`limit`，Z.AI 给 `remainingFraction`。插件按报告里**实际有的**字段推导出余量（`1 - usedFraction`、`remaining / limit`、`limit - used`），所以缺字段的那家照样有余量条，而不是一行「未上报」。
 
 omp 自己的查询被限流时，会用一个合成的 `retry-after` 行代替额度。对带直查适配器的供应商，插件丢弃这一行并改查供应商 API，瞬时 429 不再显示成「耗尽」。MiniMax 展示 `general` 文本/编程额度桶；独立的 `video` 额度不会混进 5 小时余量条。
+
+同一家供应商可能把同一个额度窗口报成两个名字——Kimi Code 的每周额度既以 `7d` 出现、也以 `limit_7d` 出现——面板只展示一次，取两次读数里更紧的那个。窗口没有自己的名字时也不会把同一句话说两遍：余量只显示一次，只有带真实单位的量才额外列出计数。
 
 ## 安装
 

@@ -299,6 +299,105 @@ do
 	eq("real window is not a placeholder", usage.isPlaceholder(snap.providers[1]), false)
 end
 
+-- Kimi Code reports its weekly pool twice: the legacy usage field names the
+-- window "7d", the ratio pool names it "limit_7d". Both are the same weekly
+-- quota, so the panel must show one weekly row, not two.
+do
+	local snap = usage.normalize({
+		generatedAt = 1000,
+		reports = {
+			{
+				provider = "kimi-code",
+				fetchedAt = 900,
+				limits = {
+					{
+						id = "kimi-code:0",
+						label = "Weekly limit",
+						scope = { provider = "kimi-code", windowId = "7d", shared = true },
+						window = { id = "7d", label = "7 Day", resetsAt = 7000 },
+						amount = { limit = 100, used = 0, remaining = 100, usedFraction = 0, remainingFraction = 1, unit = "unknown" },
+						status = "ok",
+					},
+					{
+						id = "kimi-code:1",
+						label = "5h limit",
+						scope = { provider = "kimi-code", windowId = "5h", shared = true },
+						window = { id = "5h", label = "5h limit", resetsAt = 5000 },
+						amount = { limit = 100, used = 0, remaining = 100, usedFraction = 0, remainingFraction = 1, unit = "unknown" },
+						status = "ok",
+					},
+					{
+						id = "kimi-code:2",
+						label = "limit_7d",
+						scope = { provider = "kimi-code", windowId = "limit_7d", shared = true },
+						window = { id = "limit_7d", label = "limit_7d", resetsAt = 7000 },
+						amount = { limit = 100, used = 0.49, remaining = 99.51, usedFraction = 0.0049, remainingFraction = 0.9951, unit = "percent" },
+						status = "ok",
+					},
+					{
+						id = "kimi-code:3",
+						label = "Monthly total",
+						scope = { provider = "kimi-code", windowId = "limit_month_total", shared = true },
+						window = { id = "limit_month_total", label = "Monthly total", resetsAt = 90000 },
+						amount = { limit = 100, used = 0.2, remaining = 99.8, usedFraction = 0.002, remainingFraction = 0.998, unit = "percent" },
+						status = "ok",
+					},
+					{
+						id = "kimi-code:4",
+						label = "Monthly code",
+						scope = { provider = "kimi-code", windowId = "limit_month_code", shared = true },
+						window = { id = "limit_month_code", label = "Monthly code", resetsAt = 90000 },
+						amount = { limit = 100, used = 0.2, remaining = 99.8, usedFraction = 0.002, remainingFraction = 0.998, unit = "percent" },
+						status = "ok",
+					},
+				},
+			},
+		},
+	})
+	local prov = snap.providers[1]
+	eq("kimi: weekly pool listed once", #prov.limits, 4)
+	local weekly = prov.limits[1]
+	eq("kimi: weekly label", weekly.label, "Weekly limit")
+	eq("kimi: weekly window name", weekly.windowLabel, "7 Day")
+	eq("kimi: weekly keeps the tighter reading", weekly.remainingFraction, 0.9951)
+	eq("kimi: monthly total label", prov.limits[3].label, "Monthly total")
+	eq("kimi: monthly code label", prov.limits[4].label, "Monthly code")
+	check("kimi: monthly windows stay separate", prov.limits[3].key ~= prov.limits[4].key)
+end
+
+-- Merging is table-driven: only a provider whose window table says two ids
+-- are one window gets collapsed. Z.AI meters features and tokens under the
+-- same window id, and both must stay visible.
+do
+	local snap = usage.normalize({
+		generatedAt = 1000,
+		reports = {
+			{
+				provider = "zai",
+				limits = {
+					{
+						id = "zai:features:zread:1mo",
+						label = "ZAI Zread Quota",
+						scope = { provider = "zai", windowId = "1mo", shared = false, tier = "zread" },
+						window = { id = "1mo", label = "Monthly", resetsAt = 5000 },
+						amount = { limit = 1000, used = 10, remaining = 990, remainingFraction = 0.99, unit = "requests" },
+						status = "ok",
+					},
+					{
+						id = "zai:tokens:1mo",
+						label = "ZAI Monthly Token Quota",
+						scope = { provider = "zai", windowId = "1mo", shared = true },
+						window = { id = "1mo", label = "Monthly", resetsAt = 5000 },
+						amount = { limit = 1000, used = 20, remaining = 980, remainingFraction = 0.98, unit = "tokens" },
+						status = "ok",
+					},
+				},
+			},
+		},
+	})
+	eq("zai: tiered windows stay apart", #snap.providers[1].limits, 2)
+end
+
 print(("\n%d passed, %d failed"):format(passed, failed))
 if failed > 0 then
 	error("usage tests failed")

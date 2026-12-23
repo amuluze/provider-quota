@@ -108,14 +108,47 @@ local function recommendedKey(snap: Snapshot): string?
 	return bestProv
 end
 
+-- How much is left, in the provider's own unit. The meter already shows the
+-- share, so a count only adds to it when it is a named amount ("990
+-- requests"). A percent count repeats the share, and an unnamed one has no
+-- unit to be a count of.
+local function countText(l: Limit, fill: number?): string?
+	if l.remaining == nil then
+		return nil
+	end
+	local n = tostring(math.floor(l.remaining + 0.5))
+	local unit = l.unit
+	if fill ~= nil then
+		-- The meter already shows the share, so a count only adds to it when
+		-- it is an amount in a named unit ("990 requests"). A percentage
+		-- count restates the share, and an unnamed one has no unit to be a
+		-- count of.
+		if unit == nil or unit == "" or unit == "unknown" or unit == "percent" then
+			return nil
+		end
+		return n .. " " .. unit
+	end
+	if unit == nil or unit == "" then
+		return n
+	end
+	return n .. " " .. unit
+end
+
 local function limitRow(ctx: Ctx, l: Limit): { any }
 	local sev = usage.severity(l)
 	local tone = SEV_TONE[sev]
 	local fill = usage.remainingFill(l)
 
 	local label: { any } = { span(ctx, l.label, if sev == "exhausted" then "error strong" elseif sev == "low" then "warning" else nil) }
-	if l.windowLabel ~= nil and l.windowLabel ~= "" then
-		table.insert(label, span(ctx, " · " .. l.windowLabel, "muted"))
+	-- The window name repeats the label when the label already ends with it
+	-- ("Monthly total · Monthly total", "Kimi Code 本周 · 本周"); print it
+	-- only when it adds something.
+	local windowLabel = l.windowLabel
+	local repeats = windowLabel ~= nil
+		and windowLabel ~= ""
+		and (windowLabel == l.label or l.label:sub(-#windowLabel) == windowLabel)
+	if windowLabel ~= nil and windowLabel ~= "" and not repeats then
+		table.insert(label, span(ctx, " · " .. windowLabel, "muted"))
 	end
 	if sev == "unknown" then
 		table.insert(label, span(ctx, " · 未上报", "muted"))
@@ -135,8 +168,9 @@ local function limitRow(ctx: Ctx, l: Limit): { any }
 	elseif fill ~= nil then
 		bar = { meter = { value = fill, tone = tone } }
 		local parts: { any } = { span(ctx, usage.percent(fill), if sev == "exhausted" then "error strong" elseif sev == "low" then "warning strong" else "num") }
-		if l.remaining ~= nil and l.unit ~= nil and l.unit ~= "" then
-			table.insert(parts, span(ctx, " " .. tostring(math.floor(l.remaining + 0.5)) .. " " .. l.unit, "muted"))
+		local count = countText(l, fill)
+		if count ~= nil then
+			table.insert(parts, span(ctx, count, "muted"))
 		end
 		left = parts
 		if l.resetsAt ~= nil then
@@ -151,9 +185,10 @@ local function limitRow(ctx: Ctx, l: Limit): { any }
 		end
 	else
 		bar = span(ctx, "—", "muted")
-		if l.remaining ~= nil and l.unit ~= nil and l.unit ~= "" then
+		local count = countText(l, nil)
+		if count ~= nil then
 			-- The provider reported an amount but no share of a cap.
-			left = span(ctx, tostring(math.floor(l.remaining + 0.5)) .. " " .. l.unit, "num")
+			left = span(ctx, count, "num")
 		else
 			left = span(ctx, "未上报", "muted")
 		end
