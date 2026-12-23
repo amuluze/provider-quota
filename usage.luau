@@ -61,7 +61,18 @@ export type Provider = {
 	limits: { Limit },
 }
 
-export type Disabled = { key: string, id: string, provider: string, cause: string, at: number?, models: number? }
+-- One credential omp stopped using. `kind` and `account` say which login it
+-- is: the same provider can have another login that still reports quota.
+export type Disabled = {
+	key: string,
+	id: string,
+	provider: string,
+	kind: string?,
+	account: string?,
+	cause: string,
+	at: number?,
+	models: number?,
+}
 export type NoUsage = { key: string, id: string, provider: string, kind: string? }
 export type CatalogEntry = { key: string, models: number }
 
@@ -676,10 +687,17 @@ local function normalizeUsage(payload: any): Snapshot
 			local raw = d :: { [string]: any }
 			local pid = optString(raw, "provider", path) or "?"
 			local cause = optString(raw, "cause", path) or "登录已失效"
+			-- Which login died, labelled the way a quota card labels its
+			-- account. omp puts the identity at the top level here: the
+			-- account when it has one, otherwise the credential id.
+			local account = accountLabel({ accountId = raw.accountId })
+				or accountLabel({ credentialId = raw.id })
 			table.insert(disabled, {
 				key = "d:" .. i .. ":" .. pid,
 				id = pid,
 				provider = providerName(pid),
+				kind = optString(raw, "type", path),
+				account = account,
 				cause = clean(cause, 200),
 				at = optNumber(raw, "disabledAtMs", path),
 				models = nil,

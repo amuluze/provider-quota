@@ -8,7 +8,7 @@
 
 ![Provider Quota dashboard](docs/screenshot.png)
 
-![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.7-green)
+![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.8-green)
 
 </div>
 
@@ -74,7 +74,7 @@ The dashboard opens **split below the focused pane**; opening it again focuses t
 - **One card per login** — omp reports one usage report per credential, so a provider you logged into twice (for example after switching API keys) shows one card per account, labelled with that login's email. The two accounts are never folded into one card with every window listed twice.
 - **余额 · 直查 rows** — money balances fetched straight from the provider API.
 - **未上报额度 card** — configured providers without a usable usage endpoint, with model counts; when a direct query is rejected upstream you see why (e.g. OpenCode "key 已过期").
-- **需要重新登录 card** — OAuth credentials that stopped refreshing, with the provider's error. Fix it in the terminal, press `r`, the card clears itself.
+- **需要重新登录 card** — credentials omp disabled, one row each with the provider's error, and the row says which login died (kind and account, e.g. `OAuth 账号 d65bm52m`): the same provider can have another login that still reports quota. For such a row the card says the quota comes from that working login instead of asking for a re-login, and the quota card carries a `另 N 个凭据已失效` marker. Fix the dead login in the terminal, press `r`, the row clears itself.
 
 ### Status line
 

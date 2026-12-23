@@ -8,7 +8,7 @@
 
 ![额度面板截图](docs/screenshot.png)
 
-![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.7-green)
+![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.8-green)
 
 </div>
 
@@ -74,7 +74,7 @@ git clone https://github.com/amuluze/provider-quota && tern plugin link ./provid
 - **每个登录一张卡**——omp 按凭据逐条上报用量，所以同一家供应商登录过两次（例如换过 API key）时，每个账号各占一张卡，卡头标明该登录的邮箱；两个账号不会被折叠成一张卡、把每个窗口列两遍。
 - **余额 · 直查 行**——直连供应商 API 查到的资金余额。
 - **未上报额度 卡片**——没有可用用量端点的已配置供应商（附模型数）；直查被上游拒绝时会显示原因（如 OpenCode「key 已过期」）。
-- **需要重新登录 卡片**——刷新失败的 OAuth 凭据，附供应商报错。在终端重新登录后按 `r`，卡片自动消失。
+- **需要重新登录 卡片**——omp 已停用的凭据逐行列出，附供应商报错，并标明失效的是哪个登录（类型与账号，如 `OAuth 账号 d65bm52m`）：同一家供应商可能另有正常上报额度的登录。遇到这种情况，该行改为说明额度来自那个可用账号，不再要求重新登录，额度卡上也会标「另 N 个凭据已失效」。在终端重新登录失效的那个后按 `r`，该行自动消失。
 
 ### 状态栏
 

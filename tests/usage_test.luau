@@ -432,6 +432,61 @@ do
 	eq("zai: tiered windows stay apart", #snap.providers[1].limits, 2)
 end
 
+-- omp lists a credential it disabled next to the reports of the provider's
+-- other logins. One Kimi Code login can be an API key that still reports
+-- quota while another is an OAuth login whose refresh token was revoked;
+-- the entry must say which login it is, or the panel reads as one account
+-- that is fine and dead at once.
+do
+	local snap = usage.normalize({
+		generatedAt = 1000,
+		reports = {
+			{
+				provider = "kimi-code",
+				fetchedAt = 900,
+				limits = {
+					{
+						id = "kimi-code:1",
+						label = "5h limit",
+						window = { id = "5h", label = "5h limit", resetsAt = 5000 },
+						amount = { remainingFraction = 0.23, remaining = 23, unit = "unknown" },
+						status = "ok",
+					},
+				},
+				metadata = { endpoint = "https://api.kimi.com/coding/v1/usages" },
+			},
+		},
+		disabledCredentials = {
+			{
+				id = 7,
+				provider = "kimi-code",
+				type = "oauth",
+				cause = "oauth refresh failed: invalid_grant",
+				accountId = "d65bm52m52tc031js7o0",
+				disabledAtMs = 900,
+			},
+		},
+	})
+	local d = snap.disabled[1]
+	eq("disabled: kind kept", d and d.kind, "oauth")
+	eq("disabled: account shortened like a card label", d and d.account, "d65bm52m")
+	eq("disabled: cause kept", d and d.cause, "oauth refresh failed: invalid_grant")
+	eq("disabled: time kept", d and d.at, 900)
+	eq("disabled: counted", snap.counts.disabled, 1)
+	-- The dead login is not the reporting one: one quota card, as before.
+	eq("disabled: quota card stays one account", #snap.providers, 1)
+
+	-- No account id: the credential id stands in, as on a quota card.
+	local anon = usage.normalize({
+		generatedAt = 1000,
+		reports = {},
+		disabledCredentials = { { id = 3, provider = "acme", type = "api_key", cause = "key revoked" } },
+	}).disabled[1]
+	eq("disabled: no account id falls back to the credential id", anon and anon.account, "#3")
+	eq("disabled: api key kind kept", anon and anon.kind, "api_key")
+	eq("disabled: no time stays nil", anon and anon.at, nil)
+end
+
 print(("\n%d passed, %d failed"):format(passed, failed))
 if failed > 0 then
 	error("usage tests failed")

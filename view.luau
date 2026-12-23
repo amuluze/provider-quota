@@ -227,6 +227,30 @@ local function sortedLimits(prov: Provider): { Limit }
 	return out
 end
 
+-- The quota cards of a provider: the logins omp still reports usage for.
+-- Only a fetched report proves a login works — a no-usage or catalog-only
+-- row does not — so a dead credential there still asks for a re-login.
+local function quotaCards(snap: Snapshot, providerId: string): number
+	local n = 0
+	for _, prov in snap.providers do
+		if (prov.baseKey or prov.key) == providerId and #prov.limits > 0 then
+			n += 1
+		end
+	end
+	return n
+end
+
+-- The logins of a provider that omp disabled.
+local function deadLogins(snap: Snapshot, providerId: string): number
+	local n = 0
+	for _, d in snap.disabled do
+		if d.id == providerId then
+			n += 1
+		end
+	end
+	return n
+end
+
 local function providerCard(ctx: Ctx, prov: Provider, recommended: boolean): UiNode
 	local ui = ctx.ui
 	local head: { any } = { span(ctx, prov.name, "strong") }
@@ -237,6 +261,12 @@ local function providerCard(ctx: Ctx, prov: Provider, recommended: boolean): UiN
 	-- so two accounts never read as duplicated windows.
 	if prov.account ~= nil then
 		table.insert(head, span(ctx, " · " .. (prov.account :: string), "muted"))
+	end
+	-- A provider with a dead login says so here too: the 需要重新登录 card
+	-- names that login, this marks the quota as another login's.
+	local dead = deadLogins(ctx.snap :: Snapshot, prov.baseKey or prov.key)
+	if dead > 0 then
+		table.insert(head, span(ctx, " · 另 " .. dead .. " 个凭据已失效", "warning"))
 	end
 	if recommended then
 		table.insert(head, span(ctx, " · 推荐", "success strong"))
@@ -325,6 +355,12 @@ local function noQuotaCard(ctx: Ctx, providers: { Provider }): UiNode?
 	return with(cardNode(ctx, head, rows, props), { role = "provider-quota.no-quota" })
 end
 
+-- omp's credential types, as its disabled list names them.
+local KIND_TEXT: { [string]: string } = {
+	oauth = "OAuth 账号",
+	api_key = "API key",
+}
+
 local function disabledCard(ctx: Ctx): UiNode?
 	local snap = ctx.snap :: Snapshot
 	if #snap.disabled == 0 then
@@ -332,8 +368,22 @@ local function disabledCard(ctx: Ctx): UiNode?
 	end
 	local ui = ctx.ui
 	local rows: { any } = {}
+	-- Providers left without a working login; only they still get the
+	-- re-login hint.
+	local orphaned: { string } = {}
+	local named: { [string]: boolean } = {}
 	for _, d in snap.disabled do
 		local parts: { any } = { span(ctx, d.provider, "strong") }
+		-- Which login died. The provider name alone reads as that provider's
+		-- quota card when another of its logins still reports usage.
+		local rawKind = d.kind
+		local kind = if rawKind == nil then nil else KIND_TEXT[rawKind] or rawKind
+		local who = if kind ~= nil and d.account ~= nil
+			then kind .. " " .. (d.account :: string)
+			else kind or d.account
+		if who ~= nil then
+			table.insert(parts, span(ctx, " · " .. who))
+		end
 		table.insert(parts, span(ctx, " · " .. d.cause, "muted"))
 		if d.models ~= nil then
 			table.insert(parts, span(ctx, " · " .. tostring(d.models) .. " 个模型", "muted"))
@@ -342,8 +392,24 @@ local function disabledCard(ctx: Ctx): UiNode?
 			table.insert(parts, span(ctx, " · " .. usage.ago(ctx.now, d.at :: number), "muted"))
 		end
 		table.insert(rows, with(ui.text(parts), { key = "d:" .. d.key }))
+		local working = quotaCards(snap, d.id)
+		if working > 0 then
+			-- omp reports usage only for working logins and drops a disabled
+			-- row once that account logs in again, so a quota card beside a
+			-- dead login is another login's: nothing is due. Say where the
+			-- quota comes from instead of asking for a re-login.
+			local pronoun = if working == 1 then "它" else "它们"
+			local note = "该供应商另有 " .. working .. " 个可用账号，额度卡来自" .. pronoun .. "。"
+			table.insert(rows, with(ui.text({ span(ctx, note, "muted") }), { key = "d:" .. d.key .. ":note" }))
+		elseif not named[d.provider] then
+			named[d.provider] = true
+			table.insert(orphaned, d.provider)
+		end
 	end
-	table.insert(rows, with(ui.text({ span(ctx, "在终端重新登录该供应商后按 r 刷新。", "muted") }), { key = "d:hint" }))
+	if #orphaned > 0 then
+		local hint = "在终端重新登录 " .. table.concat(orphaned, "、") .. " 后按 r 刷新。"
+		table.insert(rows, with(ui.text({ span(ctx, hint, "muted") }), { key = "d:hint" }))
+	end
 	return with(cardNode(ctx, "需要重新登录", rows, { key = "disabled", icon = "alert", tone = "warning" }), {
 		role = "provider-quota.disabled",
 	})

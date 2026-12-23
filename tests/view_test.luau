@@ -6,7 +6,9 @@
 -- The panel must not say the same thing twice: a provider that names its
 -- window and its quota the same way ("Monthly total · Monthly total"), and
 -- a share that is repeated as an unnamed or percentage count ("100 unknown",
--- "100 percent").
+-- "100 percent"). A row also names the login it is about: a provider with
+-- one dead login and another that still reports quota must not read as one
+-- account that is both.
 
 local usage = require("../usage")
 local view = require("../view")
@@ -176,6 +178,97 @@ do
 	}))
 	eq("unnamed count dropped", rows[1].left, "98%")
 	eq("named count kept", zaiRows[1].left, "99%990 requests")
+end
+
+-- omp lists a credential it disabled beside the reports of the provider's
+-- other logins: one Kimi Code login is an API key that still reports quota,
+-- another is an OAuth login whose refresh token was revoked. Both labelled
+-- "Kimi Code", the panel reads as one account that is fine and dead at once.
+local KIMI_QUOTA = {
+	provider = "kimi-code",
+	fetchedAt = 900,
+	limits = {
+		{
+			id = "kimi-code:1",
+			label = "5h limit",
+			window = { id = "5h", label = "5h limit", resetsAt = 5000 },
+			amount = { remainingFraction = 0.23, remaining = 23, unit = "unknown" },
+			status = "ok",
+		},
+	},
+	metadata = { endpoint = "https://api.kimi.com/coding/v1/usages" },
+}
+
+local KIMI_OAUTH_DEAD = {
+	id = 7,
+	provider = "kimi-code",
+	type = "oauth",
+	cause = "oauth refresh failed: invalid_grant",
+	accountId = "d65bm52m52tc031js7o0",
+	disabledAtMs = 900,
+}
+
+local function withDisabled(reports: { any }, disabled: { any }): usage.Snapshot
+	return usage.normalize({ generatedAt = 1000, reports = reports, disabledCredentials = disabled })
+end
+
+-- The card carrying a props key, as its head text and its text lines.
+local function cardOf(snap: usage.Snapshot, key: string): { head: string, lines: { string } }?
+	local rendered = view.render({ snapshot = snap }, 1000, mkUi())
+	for _, node in rendered.main.children do
+		local p = node.p
+		if type(p) == "table" and p.key == key then
+			local lines: { string } = {}
+			for _, child in node.children do
+				table.insert(lines, child.text)
+			end
+			return { head = flat(node.head), lines = lines }
+		end
+	end
+	return nil
+end
+
+do
+	local snap = withDisabled({ KIMI_QUOTA }, { KIMI_OAUTH_DEAD })
+	local quota = cardOf(snap, "p:kimi-code")
+	local relogin = cardOf(snap, "disabled")
+	eq("dead beside working: quota card points at the dead login", quota and quota.head, "Kimi Code · 另 1 个凭据已失效 · 推荐")
+	eq(
+		"dead beside working: row names the dead login",
+		relogin and relogin.lines[1],
+		"Kimi Code · OAuth 账号 d65bm52m · oauth refresh failed: invalid_grant · 刚刚"
+	)
+	eq(
+		"dead beside working: row defers to the working login",
+		relogin and relogin.lines[2],
+		"该供应商另有 1 个可用账号，额度卡来自它。"
+	)
+	eq("dead beside working: no re-login ask", relogin and #relogin.lines, 2)
+end
+
+-- No working login left: the row asks for the re-login and names the
+-- provider, so several rows never share one ambiguous "该供应商".
+do
+	local snap = withDisabled({}, { KIMI_OAUTH_DEAD })
+	local relogin = cardOf(snap, "disabled")
+	check("dead alone: no quota card", cardOf(snap, "p:kimi-code") == nil)
+	eq(
+		"dead alone: row names the dead login",
+		relogin and relogin.lines[1],
+		"Kimi Code · OAuth 账号 d65bm52m · oauth refresh failed: invalid_grant · 刚刚"
+	)
+	eq("dead alone: asks to re-login", relogin and relogin.lines[2], "在终端重新登录 Kimi Code 后按 r 刷新。")
+
+	-- Two dead logins, one of a provider that still works through another
+	-- login: only the other one is asked for.
+	local mixed = withDisabled({ KIMI_QUOTA }, {
+		{ id = 2, provider = "anthropic", type = "oauth", cause = "refresh failed", disabledAtMs = 900 },
+		KIMI_OAUTH_DEAD,
+	})
+	local card = cardOf(mixed, "disabled")
+	eq("mixed: orphan row", card and card.lines[1], "Anthropic · OAuth 账号 #2 · refresh failed · 刚刚")
+	eq("mixed: working provider's row defers", card and card.lines[3], "该供应商另有 1 个可用账号，额度卡来自它。")
+	eq("mixed: asks only the orphan", card and card.lines[4], "在终端重新登录 Anthropic 后按 r 刷新。")
 end
 
 print(("\n%d passed, %d failed"):format(passed, failed))
