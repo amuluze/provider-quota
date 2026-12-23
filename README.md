@@ -8,7 +8,7 @@
 
 ![Provider Quota dashboard](docs/screenshot.png)
 
-![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.6-green)
+![Tern](https://img.shields.io/badge/Tern-plugin-blueviolet) ![Luau](https://img.shields.io/badge/Luau-%21strict-blue) ![Version](https://img.shields.io/badge/version-0.1.7-green)
 
 </div>
 
@@ -33,6 +33,8 @@ Providers don't report the same fields: Command Code sends `used`/`limit`, Z.AI 
 When omp's own lookup is throttled it emits one synthetic `retry-after` row instead of quota. For providers with a direct adapter the plugin discards that row and queries the provider API, so a transient 429 no longer reads as "exhausted". MiniMax meters its `general` text/coding bucket; the separate `video` quota is not folded into the 5-hour bar.
 
 A provider may report one quota window under two names — Kimi Code's weekly pool arrives as both `7d` and `limit_7d` — and the panel shows it once, under the tighter of the two readings. A window that carries no name of its own is not printed twice either: the share is shown once, and a count only appears when it is an amount in a named unit.
+
+Two rows of one quota are still two rows when they measure different things: Kimi's monthly pool is shared by every Kimi feature, so `Monthly total` is what the whole account consumed and `Monthly code` is the part Kimi Code consumed. Each row states its scope, so equal numbers read as "the pool is shared" rather than "the same quota twice".
 
 ## Install
 

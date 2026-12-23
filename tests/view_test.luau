@@ -88,12 +88,12 @@ local function rowsOf(snap: usage.Snapshot): { Row }
 	return out
 end
 
-local function snapshotWith(limits: { any }): usage.Snapshot
+local function snapshotWith(provider: string, limits: { any }): usage.Snapshot
 	return usage.normalize({
 		generatedAt = 1000,
 		reports = {
 			{
-				provider = "kimi-code",
+				provider = provider,
 				fetchedAt = 900,
 				limits = limits,
 			},
@@ -104,7 +104,23 @@ end
 -- The window name repeats the label when both are the provider's own name
 -- for the same window.
 do
-	local rows = rowsOf(snapshotWith({
+	local rows = rowsOf(snapshotWith("zai", {
+		{
+			id = "zai:zread:1mo",
+			label = "Monthly",
+			window = { id = "1mo", label = "Monthly", resetsAt = 5000 },
+			amount = { limit = 100, remaining = 99.8, remainingFraction = 0.998, unit = "percent" },
+			status = "ok",
+		},
+	}))
+	eq("row keeps one name", rows[1].label, "Monthly")
+	eq("percent count not repeated", rows[1].left, "99%")
+end
+
+-- Kimi's two monthly pools cover different scopes of one shared pool, so
+-- each row states which scope it measures.
+do
+	local rows = rowsOf(snapshotWith("kimi-code", {
 		{
 			id = "kimi-code:3",
 			label = "Monthly total",
@@ -112,14 +128,21 @@ do
 			amount = { limit = 100, remaining = 99.8, remainingFraction = 0.998, unit = "percent" },
 			status = "ok",
 		},
+		{
+			id = "kimi-code:4",
+			label = "Monthly code",
+			window = { id = "limit_month_code", label = "Monthly code", resetsAt = 5000 },
+			amount = { limit = 100, remaining = 99.8, remainingFraction = 0.998, unit = "percent" },
+			status = "ok",
+		},
 	}))
-	eq("monthly row keeps one name", rows[1].label, "Monthly total")
-	eq("percent count not repeated", rows[1].left, "99%")
+	eq("monthly total states its scope", rows[1].label, "Monthly total · all Kimi features")
+	eq("monthly code states its scope", rows[2].label, "Monthly code · Kimi Code only")
 end
 
 -- A window name that adds something is still shown.
 do
-	local rows = rowsOf(snapshotWith({
+	local rows = rowsOf(snapshotWith("kimi-code", {
 		{
 			id = "kimi-code:0",
 			label = "Weekly limit",
@@ -133,7 +156,7 @@ end
 
 -- A count without a unit has no unit to be a count of; a named one does.
 do
-	local rows = rowsOf(snapshotWith({
+	local rows = rowsOf(snapshotWith("kimi-code", {
 		{
 			id = "kimi-code:1",
 			label = "5h limit",
@@ -141,6 +164,8 @@ do
 			amount = { limit = 100, remaining = 98, remainingFraction = 0.98, unit = "unknown" },
 			status = "ok",
 		},
+	}))
+	local zaiRows = rowsOf(snapshotWith("zai", {
 		{
 			id = "zai:zread:1mo",
 			label = "ZAI Zread Quota",
@@ -150,7 +175,7 @@ do
 		},
 	}))
 	eq("unnamed count dropped", rows[1].left, "98%")
-	eq("named count kept", rows[2].left, "99%990 requests")
+	eq("named count kept", zaiRows[1].left, "99%990 requests")
 end
 
 print(("\n%d passed, %d failed"):format(passed, failed))

@@ -219,24 +219,30 @@ end
 -- omp's Kimi Code adapter reports one quota window under two ids: the
 -- legacy usage field names the weekly pool "7d", the ratio pool names it
 -- "limit_7d". Both are the same weekly quota, so the panel would list it
--- twice. The map folds every id of one window onto one canonical id and
--- names the windows whose raw pool id upstream leaks into the report.
+-- twice. The map folds every id of one window onto one canonical id.
+--
+-- The map also names the windows. Upstream leaks the raw pool id for some of
+-- them ("limit_7d"), and its two monthly names do not say what they measure:
+-- Kimi's monthly pool is shared by every Kimi feature, so `limit_month_total`
+-- is what the whole account consumed and `limit_month_code` is the part Kimi
+-- Code consumed. The window name states the scope, so the two rows do not
+-- read as one quota shown twice.
 local WINDOW_IDS: { [string]: { [string]: { id: string, label: string, window: string? } } } = {
 	["kimi-code"] = {
 		["7d"] = { id = "7d", label = "Weekly limit", window = "7 Day" },
 		["limit_7d"] = { id = "7d", label = "Weekly limit", window = "7 Day" },
 		["5h"] = { id = "5h", label = "5h limit", window = nil },
 		["limit_5h"] = { id = "5h", label = "5h limit", window = nil },
-		["limit_month_total"] = { id = "month_total", label = "Monthly total", window = nil },
-		["limit_month_code"] = { id = "month_code", label = "Monthly code", window = nil },
+		["limit_month_total"] = { id = "month_total", label = "Monthly total", window = "all Kimi features" },
+		["limit_month_code"] = { id = "month_code", label = "Monthly code", window = "Kimi Code only" },
 	},
 	["kimi-code-global"] = {
 		["7d"] = { id = "7d", label = "Weekly limit", window = "7 Day" },
 		["limit_7d"] = { id = "7d", label = "Weekly limit", window = "7 Day" },
 		["5h"] = { id = "5h", label = "5h limit", window = nil },
 		["limit_5h"] = { id = "5h", label = "5h limit", window = nil },
-		["limit_month_total"] = { id = "month_total", label = "Monthly total", window = nil },
-		["limit_month_code"] = { id = "month_code", label = "Monthly code", window = nil },
+		["limit_month_total"] = { id = "month_total", label = "Monthly total", window = "all Kimi features" },
+		["limit_month_code"] = { id = "month_code", label = "Monthly code", window = "Kimi Code only" },
 	},
 }
 
@@ -571,11 +577,15 @@ local function normalizeUsage(payload: any): Snapshot
 				windowLabel = optString(win, "label", lpath .. ".window")
 				resetsAt = optNumber(win, "resetsAt", lpath .. ".window")
 			end
-			if named ~= nil and label == windowId then
-				label = named.label
-			end
-			if named ~= nil and windowLabel == windowId then
+			if named ~= nil then
+				-- The window name states what the window measures (Kimi's two
+				-- monthly pools cover different scopes of one shared pool).
 				windowLabel = named.window
+				-- Upstream sometimes reports the raw pool id as the label;
+				-- that names nothing.
+				if label == windowId then
+					label = named.label
+				end
 			end
 
 			local remainingFraction: number? = nil

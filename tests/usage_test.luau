@@ -365,6 +365,40 @@ do
 	check("kimi: monthly windows stay separate", prov.limits[3].key ~= prov.limits[4].key)
 end
 
+-- Kimi's monthly pool is shared by every Kimi feature, so the total row and
+-- the Kimi Code row cover different scopes of it. Their names must say so,
+-- or the panel reads as one quota shown twice.
+do
+	local snap = usage.normalize({
+		generatedAt = 1000,
+		reports = {
+			{
+				provider = "kimi-code",
+				limits = {
+					{
+						id = "kimi-code:3",
+						label = "Monthly total",
+						window = { id = "limit_month_total", label = "Monthly total", resetsAt = 90000 },
+						amount = { limit = 100, used = 2.62, remaining = 97.38, remainingFraction = 0.9738, unit = "percent" },
+						status = "ok",
+					},
+					{
+						id = "kimi-code:4",
+						label = "Monthly code",
+						window = { id = "limit_month_code", label = "Monthly code", resetsAt = 90000 },
+						amount = { limit = 100, used = 2.62, remaining = 97.38, remainingFraction = 0.9738, unit = "percent" },
+						status = "ok",
+					},
+				},
+			},
+		},
+	})
+	local prov = snap.providers[1]
+	eq("kimi: monthly total kept", #prov.limits, 2)
+	eq("kimi: monthly total scope", prov.limits[1].windowLabel, "all Kimi features")
+	eq("kimi: monthly code scope", prov.limits[2].windowLabel, "Kimi Code only")
+end
+
 -- Merging is table-driven: only a provider whose window table says two ids
 -- are one window gets collapsed. Z.AI meters features and tokens under the
 -- same window id, and both must stay visible.
